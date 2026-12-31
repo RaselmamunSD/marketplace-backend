@@ -78,6 +78,24 @@ class Settings(BaseSettings):
     ai_daily_budget_usd: float = 5.0
     ai_user_rate_limit_per_min: int = 20
 
+    # pgvector Embeddings & Hybrid Search
+    embedding_provider: str = "local"  # openai | local
+    embedding_model: str = "text-embedding-3-small"
+    embedding_model_version: str = "v1"
+    embedding_dimension: int = 1536
+    embedding_image_dimension: int = 512
+    embedding_batch_size: int = 100
+    embedding_max_retries: int = 3
+    embedding_timeout_seconds: float = 10.0
+    embedding_max_input_chars: int = 4000
+    vector_distance_metric: str = "cosine"  # cosine | l2 | inner_product
+    rrf_k: int = 60
+    semantic_search_enabled: bool = True
+    image_search_enabled: bool = True
+    hybrid_search_enabled: bool = True
+    personalized_recommendations_enabled: bool = True
+    embeddings_paused: bool = False
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

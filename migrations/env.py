@@ -8,8 +8,12 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
 from app.core.database import Base
+from app.modules.admin import models as _admin_models  # noqa: F401
+from app.modules.ai import models as _ai_models  # noqa: F401
 from app.modules.auth import models as _auth_models  # noqa: F401
 from app.modules.categories import models as _cat_models  # noqa: F401
+from app.modules.chat import models as _chat_models  # noqa: F401
+from app.modules.embeddings import models as _emb_models  # noqa: F401
 from app.modules.listings import models as _listing_models  # noqa: F401
 from app.modules.locations import models as _loc_models  # noqa: F401
 from app.modules.media import models as _media_models  # noqa: F401

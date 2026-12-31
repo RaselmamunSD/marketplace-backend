@@ -44,6 +44,7 @@ async def search_listings(
         default="relevance",
         pattern="^(relevance|newest|oldest|price_asc|price_desc|nearest|views)$",
     ),
+    mode: str = Query(default="keyword", pattern="^(keyword|hybrid|semantic)$"),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
@@ -74,8 +75,17 @@ async def search_listings(
         "page": page,
         "limit": limit,
     }
+    if mode in ("hybrid", "semantic") and q and sort == "relevance" and not attrs and not brand and delivery is None and lat is None:
+        from app.modules.embeddings.service import hybrid_search
+
+        items, total, extra_meta = await hybrid_search(db, params=params, mode=mode)
+        return envelope(
+            items,
+            request=request,
+            meta={"page": page, "limit": limit, "total": total, **extra_meta},
+        )
     items, total = await execute_search(db, params)
-    return envelope(items, request=request, meta={"page": page, "limit": limit, "total": total})
+    return envelope(items, request=request, meta={"page": page, "limit": limit, "total": total, "mode": "keyword"})
 
 
 @router.get("/autocomplete")

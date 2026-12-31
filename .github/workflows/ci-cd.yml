@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgis/postgis:16-3.4-alpine
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_DB: aponbazar_test
           POSTGRES_USER: aponbazar

@@ -180,10 +180,12 @@ async def _reload_listing(db: AsyncSession, listing_id: str) -> Listing:
 
 
 async def _sync_search(db: AsyncSession, listing_id: str) -> None:
-    # Deferred import avoids circular module coupling
+    # Deferred imports avoid circular module coupling
+    from app.modules.embeddings.service import sync_listing_embeddings_safe
     from app.modules.search.service import sync_listing_to_index
 
     await sync_listing_to_index(db, listing_id)
+    await sync_listing_embeddings_safe(db, listing_id)
 
 
 async def create_listing(db: AsyncSession, seller: User, payload: dict) -> dict:
