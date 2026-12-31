@@ -9,6 +9,7 @@ from app.modules.embeddings.router import router as embeddings_router
 from app.modules.listings.router import router as listings_router
 from app.modules.locations.router import router as locations_router
 from app.modules.media.router import router as media_router
+from app.modules.promotions.router import router as promotions_router
 from app.modules.search.router import router as search_router
 from app.modules.stores.router import router as stores_router
 from app.modules.users.router import router as users_router
@@ -26,5 +27,6 @@ api_v1_router.include_router(admin_router)
 api_v1_router.include_router(ai_router)
 api_v1_router.include_router(chat_router)
 api_v1_router.include_router(embeddings_router)
+api_v1_router.include_router(promotions_router)
 api_v1_router.include_router(stores_router)
 api_v1_router.include_router(verticals_router)
