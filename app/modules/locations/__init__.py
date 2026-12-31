@@ -1,0 +1,1 @@
+"""Bangladesh locations module."""

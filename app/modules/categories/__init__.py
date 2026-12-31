@@ -1,0 +1,1 @@
+"""Dynamic categories module."""
