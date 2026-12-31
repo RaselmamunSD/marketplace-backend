@@ -47,18 +47,31 @@ async def expire_overdue_listings_async() -> dict[str, Any]:
             await db.commit()
             prefix = f"{get_settings().cache_key_prefix}emb:"
             await get_cache().invalidate_prefix(prefix)
-            # Clean search/vector indexes best-effort
+            # Clean search/vector indexes best-effort & notify sellers
             from app.modules.embeddings.repository import delete_embeddings_for_listing
+            from app.modules.notifications.service import notify_user
             from app.modules.search.service import get_search_adapter
 
             adapter = get_search_adapter()
-            for lid in expired_ids:
+            for listing in rows:
                 try:
-                    await adapter.delete_document(lid)
+                    await adapter.delete_document(listing.id)
                 except Exception:
                     pass
                 try:
-                    await delete_embeddings_for_listing(db, lid)
+                    await delete_embeddings_for_listing(db, listing.id)
+                except Exception:
+                    pass
+                try:
+                    await notify_user(
+                        db,
+                        user_id=listing.seller_id,
+                        event_type="listing.expired",
+                        title="বিজ্ঞাপনের মেয়াদ শেষ হয়েছে",
+                        body=f"“{listing.title[:80]}” বিজ্ঞাপনটির মেয়াদ শেষ হয়েছে। পুনরায় চালু করতে রিনিউ করুন।",
+                        link_url="/dashboard",
+                        data={"listing_id": listing.id},
+                    )
                 except Exception:
                     pass
             await db.commit()
@@ -115,3 +128,59 @@ def send_notification_task(
         }
     except Exception as exc:
         raise self.retry(exc=exc, countdown=10 * (2**self.request.retries)) from exc
+
+
+async def _dispatch_fcm_push_async(
+    *,
+    notification_id: str,
+    user_id: str,
+    title: str,
+    body: str,
+    link_url: str | None = None,
+    data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from app.modules.notifications.service import dispatch_fcm_for_notification
+
+    async with get_session_factory()() as db:
+        results = await dispatch_fcm_for_notification(
+            db,
+            notification_id=notification_id,
+            user_id=user_id,
+            title=title,
+            body=body,
+            data=data,
+            link_url=link_url,
+        )
+    return {"notification_id": notification_id, "deliveries": results}
+
+
+@celery_app.task(
+    bind=True,
+    name="notifications.send_fcm_push",
+    max_retries=3,
+    default_retry_delay=15,
+)
+def send_fcm_push_task(
+    self,
+    *,
+    notification_id: str,
+    user_id: str,
+    title: str,
+    body: str,
+    link_url: str | None = None,
+    data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Send Firebase Cloud Messaging HTTP v1 push notification asynchronously."""
+    try:
+        return asyncio.run(
+            _dispatch_fcm_push_async(
+                notification_id=notification_id,
+                user_id=user_id,
+                title=title,
+                body=body,
+                link_url=link_url,
+                data=data,
+            )
+        )
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=15 * (2**self.request.retries)) from exc

@@ -333,6 +333,26 @@ async def moderate_listing(
         ip_address=ip_address,
     )
     await db.commit()
+    try:
+        from app.modules.notifications.service import notify_user
+
+        label_map = {
+            "approve": ("বিজ্ঞাপন অনুমোদিত হয়েছে", "listing.approved", "আপনার বিজ্ঞাপনটি এখন লাইভ রয়েছে।"),
+            "reject": ("বিজ্ঞাপন প্রত্যাখ্যান করা হয়েছে", "listing.rejected", note or "দয়া করে তথ্য যাচাই করে পুনরায় জমা দিন।"),
+            "remove": ("বিজ্ঞাপন সরানো হয়েছে", "listing.removed", note or "নীতিমালা ভঙ্গের কারণে বিজ্ঞাপনটি সরানো হয়েছে।"),
+        }
+        title, event_type, body = label_map[decision]
+        await notify_user(
+            db,
+            user_id=before_listing.seller_id,
+            event_type=event_type,
+            title=title,
+            body=f"“{before_listing.title[:80]}” — {body}",
+            link_url="/dashboard",
+            data={"listing_id": listing_id, "status": target_status},
+        )
+    except Exception:
+        pass
     return updated
 
 

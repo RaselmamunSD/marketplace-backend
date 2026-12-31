@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     # Providers
     sms_provider: str = "sandbox"  # sandbox | external
     firebase_project_id: str | None = None
+    fcm_enabled: bool = True
+    fcm_credentials_json_path: str | None = None
+    fcm_credentials_json: str | None = None
     log_level: str = "INFO"
 
     # AI Service (provider abstraction, cost caps, safe fallbacks)

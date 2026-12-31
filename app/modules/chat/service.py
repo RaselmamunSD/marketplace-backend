@@ -222,6 +222,20 @@ async def send_message(
         [conv.buyer_id, conv.seller_id],
         {"type": "message.new", "data": payload},
     )
+    try:
+        from app.modules.notifications.service import notify_user
+
+        await notify_user(
+            db,
+            user_id=peer_id,
+            event_type="message.new",
+            title="নতুন মেসেজ এসেছে",
+            body=msg.body[:120],
+            link_url="/messages",
+            data={"conversation_id": conv_id, "message_id": msg.id},
+        )
+    except Exception:
+        pass
     return payload
 
 
@@ -287,6 +301,20 @@ async def create_offer(
         [conv.buyer_id, conv.seller_id],
         {"type": "message.new", "data": payload},
     )
+    try:
+        from app.modules.notifications.service import notify_user
+
+        await notify_user(
+            db,
+            user_id=peer_id,
+            event_type="offer.new",
+            title="নতুন দামের অফার",
+            body=f"একটি নতুন অফার এসেছে: ৳ {int(amount_bdt):,}",
+            link_url="/messages",
+            data={"conversation_id": conv.id, "offer_id": offer.id},
+        )
+    except Exception:
+        pass
     return payload
 
 
