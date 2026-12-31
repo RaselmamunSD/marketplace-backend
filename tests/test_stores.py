@@ -82,6 +82,11 @@ async def test_business_store_full_lifecycle_rbac_and_audit(
     )
     assert mem.status_code == 201
 
+    # /stores/me returns store for owner and team member, empty for unrelated buyer
+    assert len((await client.get("/api/v1/stores/me", headers=owner_h)).json()["data"]) == 1
+    assert len((await client.get("/api/v1/stores/me", headers=agent_h)).json()["data"]) == 1
+    assert len((await client.get("/api/v1/stores/me", headers=buyer_h)).json()["data"]) == 0
+
     # Follow / unfollow
     f1 = await client.post(f"/api/v1/stores/{store_id}/follow", headers=buyer_h)
     assert f1.status_code == 200 and f1.json()["data"]["followers_count"] == 1

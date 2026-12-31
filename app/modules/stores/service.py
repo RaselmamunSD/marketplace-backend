@@ -126,6 +126,19 @@ async def list_stores(
     return [serialize_store(s) for s in rows]
 
 
+async def list_my_stores(db: AsyncSession, user_id: str) -> list[dict[str, Any]]:
+    member_store_ids = list(
+        (await db.scalars(select(StoreMember.store_id).where(StoreMember.user_id == user_id))).all()
+    )
+    stmt = select(Store).where(Store.deleted_at.is_(None))
+    if member_store_ids:
+        stmt = stmt.where((Store.owner_id == user_id) | (Store.id.in_(member_store_ids)))
+    else:
+        stmt = stmt.where(Store.owner_id == user_id)
+    rows = (await db.scalars(stmt.order_by(Store.created_at.desc()))).all()
+    return [serialize_store(s) for s in rows]
+
+
 async def get_storefront_detail(db: AsyncSession, slug_or_id: str) -> dict[str, Any]:
     store = await _get_store_or_404(db, slug_or_id)
     branches = (

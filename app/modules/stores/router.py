@@ -30,6 +30,7 @@ from app.modules.stores.service import (
     get_storefront_detail,
     list_leads,
     list_members,
+    list_my_stores,
     list_reviews,
     list_stores,
     reply_to_review,
@@ -68,6 +69,15 @@ async def create_new_store(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     return envelope(await create_store(db, user, payload.model_dump()), request=request)
+
+
+@router.get("/stores/me")
+async def get_my_stores(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    return envelope(await list_my_stores(db, user.id), request=request)
 
 
 @router.get("/stores/{slug_or_id}")
