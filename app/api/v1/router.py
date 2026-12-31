@@ -11,6 +11,7 @@ from app.modules.locations.router import router as locations_router
 from app.modules.media.router import router as media_router
 from app.modules.search.router import router as search_router
 from app.modules.users.router import router as users_router
+from app.modules.verticals.router import router as verticals_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
@@ -24,3 +25,4 @@ api_v1_router.include_router(admin_router)
 api_v1_router.include_router(ai_router)
 api_v1_router.include_router(chat_router)
 api_v1_router.include_router(embeddings_router)
+api_v1_router.include_router(verticals_router)

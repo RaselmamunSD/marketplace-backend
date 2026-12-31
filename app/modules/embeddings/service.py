@@ -1,6 +1,5 @@
 import hashlib
 import io
-import json
 import logging
 import math
 import re
@@ -12,6 +11,7 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import get_cache, make_cache_key
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.core.storage import get_storage
@@ -67,10 +67,6 @@ PUBLIC_SEARCH_STATUSES = ("active", "reserved")
 
 # Mutable runtime pause flag (toggled by admin endpoint)
 _runtime_paused: bool | None = None
-
-# Lightweight TTL cache (Redis hook reserved; bounded in-memory dict for dev/single-node)
-_cache_store: dict[str, tuple[float, Any]] = {}
-_CACHE_MAX_ENTRIES = 512
 
 # In-process observability counters (mirrored alongside DB counts for admin dashboard)
 _metrics_state: dict[str, Any] = {
@@ -145,42 +141,32 @@ def get_image_provider() -> ImageEmbeddingProvider:
 
 
 def _cache_key(prefix: str, payload: dict[str, Any]) -> str:
-    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
-    return f"emb:{prefix}:{digest}"
+    return make_cache_key(f"emb:{prefix}", payload)
 
 
-def _cache_get(key: str) -> Any | None:
-    entry = _cache_store.get(key)
-    if entry is None:
-        _metrics_state["cache_misses"] += 1
-        return None
-    expires_at, value = entry
-    if time.monotonic() > expires_at:
-        _cache_store.pop(key, None)
+async def _cache_get(key: str) -> Any | None:
+    value = await get_cache().get(key)
+    if value is None:
         _metrics_state["cache_misses"] += 1
         return None
     _metrics_state["cache_hits"] += 1
     return value
 
 
-def _cache_set(key: str, value: Any, ttl_seconds: int = 120) -> None:
-    if len(_cache_store) >= _CACHE_MAX_ENTRIES:
-        oldest_key = next(iter(_cache_store))
-        _cache_store.pop(oldest_key, None)
-    _cache_store[key] = (time.monotonic() + ttl_seconds, value)
+async def _cache_set(key: str, value: Any, ttl_seconds: int = 120) -> None:
+    await get_cache().set(key, value, ttl_seconds=ttl_seconds)
 
 
 def invalidate_embedding_caches(prefix: str | None = None) -> int:
-    if prefix is None:
-        count = len(_cache_store)
-        _cache_store.clear()
-        return count
-    target = f"emb:{prefix}:"
-    keys = [k for k in _cache_store if k.startswith(target)]
-    for k in keys:
-        _cache_store.pop(k, None)
-    return len(keys)
+    cfg = get_settings()
+    full_prefix = f"{cfg.cache_key_prefix}emb:{prefix}:" if prefix else f"{cfg.cache_key_prefix}emb:"
+    return get_cache().clear_sync(full_prefix)
+
+
+async def invalidate_embedding_caches_async(prefix: str | None = None) -> int:
+    cfg = get_settings()
+    full_prefix = f"{cfg.cache_key_prefix}emb:{prefix}:" if prefix else f"{cfg.cache_key_prefix}emb:"
+    return await get_cache().invalidate_prefix(full_prefix)
 
 
 def _estimate_tokens(text: str) -> int:
@@ -345,7 +331,7 @@ async def embed_listing_text(
     if listing is None or listing.deleted_at is not None or listing.status not in PUBLIC_SEARCH_STATUSES:
         await delete_embeddings_for_listing(db, listing_id)
         await db.commit()
-        invalidate_embedding_caches()
+        await invalidate_embedding_caches_async()
         return {"listing_id": listing_id, "status": "deleted"}
 
     category = await db.get(Category, listing.category_id)
@@ -388,7 +374,7 @@ async def embed_listing_text(
             db, entity_type="listing_text", entity_id=listing_id, job_status="done"
         )
         await db.commit()
-        invalidate_embedding_caches()
+        await invalidate_embedding_caches_async()
         _metrics_state["latencies_ms"].append(int((time.monotonic() - t0) * 1000))
         return {"listing_id": listing_id, "status": "ready", "model": provider.model}
     except Exception as exc:
@@ -480,7 +466,7 @@ async def sync_listing_embeddings_safe(db: AsyncSession, listing_id: str) -> Non
         if listing is None or listing.deleted_at is not None or listing.status not in PUBLIC_SEARCH_STATUSES:
             await delete_embeddings_for_listing(db, listing_id)
             await db.commit()
-            invalidate_embedding_caches()
+            await invalidate_embedding_caches_async()
             return
         await embed_listing_text(db, listing_id)
         if listing.images:
@@ -551,7 +537,7 @@ async def semantic_search(
             "ver": provider.model_version,
         },
     )
-    cached = _cache_get(ck)
+    cached = await _cache_get(ck)
     if cached is not None:
         return cached, {"mode": "semantic", "cached": True, "model": provider.model}
 
@@ -575,7 +561,7 @@ async def semantic_search(
         max_price=max_price,
     )
     items = await _hydrate_listings(db, ranked, score_key="similarity_score")
-    _cache_set(ck, items, ttl_seconds=90)
+    await _cache_set(ck, items, ttl_seconds=90)
     latency_ms = int((time.monotonic() - t0) * 1000)
     _metrics_state["latencies_ms"].append(latency_ms)
     return items, {"mode": "semantic", "cached": False, "model": provider.model, "latency_ms": latency_ms}
@@ -701,7 +687,7 @@ async def get_similar_listings(
         "similar",
         {"id": listing_id, "lim": limit, "model": provider.model, "ver": provider.model_version},
     )
-    cached = _cache_get(ck)
+    cached = await _cache_get(ck)
     if cached is not None:
         return cached
 
@@ -744,7 +730,7 @@ async def get_similar_listings(
 
     docs.sort(key=lambda d: d["similarity_score"], reverse=True)
     result = docs[:limit]
-    _cache_set(ck, result, ttl_seconds=180)
+    await _cache_set(ck, result, ttl_seconds=180)
     return result
 
 
@@ -991,7 +977,7 @@ async def get_personalized_recommendations(
         "personalized",
         {"uid": user_id, "lim": limit, "model": provider.model, "ver": provider.model_version},
     )
-    cached = _cache_get(ck)
+    cached = await _cache_get(ck)
     if cached is not None:
         return cached, {"strategy": "personalized_vector", "cached": True}
 
@@ -1051,7 +1037,7 @@ async def get_personalized_recommendations(
     filtered = [(lid, sc) for lid, sc in ranked if lid not in fav_set]
     chosen = filtered[:limit] if len(filtered) >= min(limit, 3) else ranked[:limit]
     items = await _hydrate_listings(db, chosen, score_key="recommendation_score")
-    _cache_set(ck, items, ttl_seconds=120)
+    await _cache_set(ck, items, ttl_seconds=120)
     return items, {
         "strategy": "personalized_vector",
         "signals_used": len(weighted_vecs),
@@ -1225,4 +1211,5 @@ async def get_embedding_metrics(db: AsyncSession) -> dict[str, Any]:
         "estimated_cost_usd": round(_metrics_state["estimated_cost_usd"], 6),
         "search_requests": _metrics_state["search_requests"],
         "cache_hit_rate": hit_rate,
+        "cache_backend": get_cache().name,
     }

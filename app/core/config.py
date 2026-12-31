@@ -39,6 +39,8 @@ class Settings(BaseSettings):
 
     # Redis & Search (optional in local dev/test; fallback adapters used when unreachable)
     redis_url: str | None = None
+    cache_key_prefix: str = "aponbazar:"
+    cache_default_ttl_seconds: int = 120
     search_engine: str = "local"  # local | meilisearch
     meilisearch_url: str | None = None
     meilisearch_api_key: str | None = None

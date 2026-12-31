@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.api.v1.router import api_v1_router
+from app.core.cache import dispose_cache, get_cache
 from app.core.config import get_settings
 from app.core.database import Base, dispose_engine, get_engine, get_session_factory
 from app.core.exceptions import register_exception_handlers
@@ -25,6 +26,7 @@ from app.modules.listings import models as _listing_models  # noqa: F401
 from app.modules.locations import models as _loc_models  # noqa: F401
 from app.modules.media import models as _media_models  # noqa: F401
 from app.modules.search import models as _search_models  # noqa: F401
+from app.modules.verticals import models as _vertical_models  # noqa: F401
 
 
 @asynccontextmanager
@@ -38,6 +40,7 @@ async def lifespan(_app: FastAPI):
             await ensure_default_roles(db)
             await ensure_default_settings(db)
     yield
+    await dispose_cache()
     await dispose_engine()
 
 
@@ -88,7 +91,15 @@ def create_app() -> FastAPI:
     async def ready() -> dict:
         async with get_engine().connect() as conn:
             await conn.execute(text("SELECT 1"))
-        return {"status": "ready", "database": "ok", "search_engine": settings.search_engine}
+        cache = get_cache()
+        cache_ok = await cache.ping()
+        return {
+            "status": "ready",
+            "database": "ok",
+            "cache_backend": cache.name,
+            "cache_ok": cache_ok,
+            "search_engine": settings.search_engine,
+        }
 
     return app
 

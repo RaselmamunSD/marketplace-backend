@@ -18,6 +18,7 @@ from app.modules.listings import models as _listing_models  # noqa: F401
 from app.modules.locations import models as _loc_models  # noqa: F401
 from app.modules.media import models as _media_models  # noqa: F401
 from app.modules.search import models as _search_models  # noqa: F401
+from app.modules.verticals import models as _vertical_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:
