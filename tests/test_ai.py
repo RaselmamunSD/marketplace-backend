@@ -21,6 +21,11 @@ class _FailingProvider(AIProvider):
     async def parse_search_query(self, *, query: str, lang: str) -> ProviderResult:
         raise TimeoutError("Simulated upstream LLM timeout")
 
+    async def support_reply(
+        self, *, message: str, lang: str, kb_snippets: list[dict[str, str]]
+    ) -> ProviderResult:
+        raise TimeoutError("Simulated upstream LLM timeout")
+
 
 def _jpeg(w: int, h: int, color=(20, 160, 110)) -> bytes:
     buf = io.BytesIO()
@@ -67,6 +72,11 @@ async def test_budget_cap_triggers_fallback_not_500(client: AsyncClient, db: Asy
             raise AssertionError("Should not call paid provider when daily budget is exhausted")
 
         async def parse_search_query(self, *, query: str, lang: str) -> ProviderResult:
+            raise AssertionError("Should not call paid provider when daily budget is exhausted")
+
+        async def support_reply(
+            self, *, message: str, lang: str, kb_snippets: list[dict[str, str]]
+        ) -> ProviderResult:
             raise AssertionError("Should not call paid provider when daily budget is exhausted")
 
     # Seed spend >= daily cap
@@ -208,3 +218,23 @@ async def test_image_analysis_duplicate_detection_price_fraud_recs_and_bn_nl_sea
     assert (await client.get("/api/v1/admin/ai-usage", headers=seller_h)).status_code == 403
     usage = (await client.get("/api/v1/admin/ai-usage", headers=admin_h)).json()["data"]
     assert usage["total_calls"] >= 3
+
+
+async def test_ai_support_chatbot_bilingual_and_human_escalation(client: AsyncClient) -> None:
+    bn = await client.post(
+        "/api/v1/ai/support-chat",
+        json={"message": "কিভাবে ফ্রি বিজ্ঞাপন দিব?", "lang": "bn"},
+    )
+    assert bn.status_code == 200
+    d_bn = bn.json()["data"]
+    assert "posting_ads" in d_bn["citations"]
+    assert d_bn["escalate_to_human"] is False
+
+    esc = await client.post(
+        "/api/v1/ai/support-chat",
+        json={"message": "I got scammed and need a refund from a human agent", "lang": "en"},
+    )
+    assert esc.status_code == 200
+    d_esc = esc.json()["data"]
+    assert d_esc["escalate_to_human"] is True
+    assert "human support" in d_esc["reply"].lower()

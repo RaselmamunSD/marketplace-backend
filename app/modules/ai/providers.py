@@ -152,6 +152,11 @@ class AIProvider(ABC):
     @abstractmethod
     async def parse_search_query(self, *, query: str, lang: str) -> ProviderResult: ...
 
+    @abstractmethod
+    async def support_reply(
+        self, *, message: str, lang: str, kb_snippets: list[dict[str, str]]
+    ) -> ProviderResult: ...
+
 
 class DeterministicFallbackProvider(AIProvider):
     name = "fallback"
@@ -223,6 +228,45 @@ class DeterministicFallbackProvider(AIProvider):
             model=self.model,
         )
 
+    async def support_reply(
+        self, *, message: str, lang: str, kb_snippets: list[dict[str, str]]
+    ) -> ProviderResult:
+        lower = message.lower()
+        escalate_terms = (
+            "refund", "scam", "fraud", "police", "ban", "banned", "suspended", "human",
+            "agent", "dispute", "complaint", "রিফান্ড", "প্রতারণা", "স্ক্যাম", "ব্যান",
+            "সাসপেন্ড", "মানুষ", "এজেন্ট", "অভিযোগ",
+        )
+        escalate = any(term in lower for term in escalate_terms)
+        if kb_snippets:
+            top = kb_snippets[0]
+            answer = top["answer_bn"] if lang == "bn" else top["answer_en"]
+            citations = [s["topic"] for s in kb_snippets[:2]]
+        else:
+            answer = (
+                "আপনার প্রশ্নের জন্য ধন্যবাদ! বিজ্ঞাপন দেওয়া, নিরাপদ কেনাবেচা, সার্চ বা অ্যাকাউন্ট সেটিংস বিষয়ে আমাকে জিজ্ঞাসা করতে পারেন। সরাসরি সহায়তার জন্য রিপোর্ট বা সাপোর্ট টিকেট ব্যবহার করুন।"
+                if lang == "bn"
+                else "Thanks for reaching out! You can ask me about posting free ads, safe trading tips, searching, chat/offers, privacy, or account settings. For account-specific disputes or refunds, please contact human support."
+            )
+            citations = []
+        if escalate:
+            extra = (
+                "\n\n⚠️ রিফান্ড, প্রতারণা বা অ্যাকাউন্ট সাসপেনশন বিষয়ে AI চূড়ান্ত সিদ্ধান্ত দেয় না — অনুগ্রহ করে রিপোর্ট বা সাপোর্ট টিকেটের মাধ্যমে হিউম্যান সাপোর্ট টিমের সাথে যোগাযোগ করুন।"
+                if lang == "bn"
+                else "\n\n⚠️ AI cannot approve refunds, bans, or dispute rulings — please escalate to our human support team or use the Report button."
+            )
+            answer += extra
+        return ProviderResult(
+            data={
+                "reply": answer,
+                "citations": citations,
+                "escalate_to_human": escalate,
+                "disclaimer": "AI support guidance — verify account-specific policies with human support.",
+            },
+            provider=self.name,
+            model=self.model,
+        )
+
 
 class GeminiProvider(AIProvider):
     name = "gemini"
@@ -288,6 +332,20 @@ class GeminiProvider(AIProvider):
         )
         return await self._call_json(prompt)
 
+    async def support_reply(
+        self, *, message: str, lang: str, kb_snippets: list[dict[str, str]]
+    ) -> ProviderResult:
+        safe_msg = scrub_pii(message)
+        prompt = (
+            "You are AponBazar's customer support assistant for Bangladesh. "
+            "Never promise refunds, account bans, or legal outcomes. "
+            "Return JSON keys: reply (string), citations (array of topic strings), "
+            f"escalate_to_human (boolean). Language={lang}. FAQ={kb_snippets}. User={safe_msg}"
+        )
+        res = await self._call_json(prompt)
+        res.data["disclaimer"] = "AI support guidance — verify account-specific policies with human support."
+        return res
+
 
 class OpenAIProvider(AIProvider):
     name = "openai"
@@ -350,6 +408,20 @@ class OpenAIProvider(AIProvider):
             f"Query={safe_q}"
         )
         return await self._call_json(prompt)
+
+    async def support_reply(
+        self, *, message: str, lang: str, kb_snippets: list[dict[str, str]]
+    ) -> ProviderResult:
+        safe_msg = scrub_pii(message)
+        prompt = (
+            "You are AponBazar's customer support assistant for Bangladesh. "
+            "Never promise refunds, account bans, or legal outcomes. "
+            "Return JSON keys: reply (string), citations (array), escalate_to_human (boolean). "
+            f"Language={lang}. FAQ={kb_snippets}. User={safe_msg}"
+        )
+        res = await self._call_json(prompt)
+        res.data["disclaimer"] = "AI support guidance — verify account-specific policies with human support."
+        return res
 
 
 def build_provider(name: str, *, gemini_key: str | None, gemini_model: str, openai_key: str | None, openai_model: str, timeout: float) -> AIProvider:

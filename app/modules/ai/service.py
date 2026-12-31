@@ -438,6 +438,72 @@ async def natural_language_search(
     return response
 
 
+SUPPORT_KB: list[dict[str, str]] = [
+    {
+        "topic": "posting_ads",
+        "keywords": "post ad free publish upload photo বিজ্ঞাপন দেওয়া ফ্রি আপলোড",
+        "answer_en": "To post a free ad: log in, click 'Post Free Ad', pick a category and area, upload JPEG/PNG/WebP photos (auto-optimized to WebP with GPS EXIF stripped), enter details/price, and publish or save as draft.",
+        "answer_bn": "ফ্রি বিজ্ঞাপন দিতে: লগইন করে 'ফ্রি বিজ্ঞাপন দিন'-এ ক্লিক করুন, ক্যাটাগরি ও এলাকা নির্বাচন করুন, ছবি আপলোড করুন (স্বয়ংক্রিয়ভাবে WebP অপটিমাইজ ও GPS তথ্য মুছে ফেলা হয়), দাম ও বিবরণ দিয়ে প্রকাশ করুন বা খসড়া সংরক্ষণ করুন।",
+    },
+    {
+        "topic": "safety_tips",
+        "keywords": "safe safety scam fraud advance bkash nagad নিরাপদ প্রতারণা অগ্রিম বিকাশ নগদ",
+        "answer_en": "Stay safe: always meet in a well-lit public place, inspect the item before paying, and never send advance bKash/Nagad deposits or OTP codes to anyone. Use the Report button on suspicious ads.",
+        "answer_bn": "নিরাপদ থাকতে: জনসমাগমপূর্ণ স্থানে দেখা করে পণ্য যাচাইয়ের পর টাকা দিন। কাউকে কখনোই অগ্রিম বিকাশ/নগদ টাকা বা OTP কোড দেবেন না। সন্দেহজনক বিজ্ঞাপনে 'রিপোর্ট করুন' বাটন ব্যবহার করুন।",
+    },
+    {
+        "topic": "chat_and_offers",
+        "keywords": "chat message offer negotiate bargain চ্যাট মেসেজ অফার দরদাম",
+        "answer_en": "Open any listing and click 'Chat with Seller' to message in real time via WebSocket. You can send structured offers, accept/reject offers, mark read receipts, or block abusive users inside Messages.",
+        "answer_bn": "যেকোনো বিজ্ঞাপনে গিয়ে 'বিক্রেতার সাথে চ্যাট করুন'-এ ক্লিক করলে রিয়েল-টাইম চ্যাট শুরু হবে। সেখানে সরাসরি দরদাম (অফার) পাঠানো, গ্রহণ/প্রত্যাখ্যান এবং প্রয়োজনে ব্লক করার সুবিধা আছে।",
+    },
+    {
+        "topic": "privacy_location",
+        "keywords": "privacy phone hide gps location delete account গোপনীয়তা ফোন লুকান লোকেশন অ্যাকাউন্ট মুছে",
+        "answer_en": "Your privacy comes first: AponBazar never displays exact seller GPS coordinates publicly (only approximate area). You can hide your phone number per ad, log out all devices, or anonymize/delete your account from Dashboard → Settings.",
+        "answer_bn": "আপনার গোপনীয়তা সুরক্ষিত: আপন বাজার কখনোই বিক্রেতার সঠিক GPS ঠিকানা প্রকাশ্যে দেখায় না (শুধু আনুমানিক এলাকা)। আপনি প্রতিটি বিজ্ঞাপনে ফোন নম্বর লুকাতে পারেন এবং সেটিংস থেকে সব ডিভাইস লগআউট বা অ্যাকাউন্ট মুছে ফেলতে পারেন।",
+    },
+    {
+        "topic": "manage_ads",
+        "keywords": "edit pause sold delete renew duplicate এডিট বিরতি বিক্রি ডিলিট কপি",
+        "answer_en": "Go to Dashboard → My Ads to publish drafts, pause/resume active ads, mark items Reserved or Sold (sold ads leave default search automatically), duplicate listings, or delete them.",
+        "answer_bn": "ড্যাশবোর্ড → 'আমার বিজ্ঞাপন'-এ গিয়ে খসড়া প্রকাশ, বিরতি/চালু, বুক বা বিক্রি হিসেবে চিহ্নিত (বিক্রি হওয়া বিজ্ঞাপন সার্চ থেকে স্বয়ংক্রিয়ভাবে সরে যায়), কপি বা ডিলিট করতে পারবেন।",
+    },
+    {
+        "topic": "payments_escrow",
+        "keywords": "payment bkash nagad card escrow refund subscription পেমেন্ট রিফান্ড এসক্রো সাবস্ক্রিপশন",
+        "answer_en": "Normal classified listings support direct buyer-seller deals. Escrow/fund holding is currently disabled pending regulatory clearance. Any billing or refund disputes must be reviewed by our human support/finance team.",
+        "answer_bn": "সাধারণ বিজ্ঞাপনে ক্রেতা ও বিক্রেতা সরাসরি কেনাবেচা করেন। নিয়ন্ত্রক অনুমোদন না পাওয়া পর্যন্ত এসক্রো/অর্থ আটকে রাখার সুবিধা বন্ধ আছে। কোনো বিলিং বা রিফান্ড বিরোধের জন্য হিউম্যান সাপোর্ট টিমে যোগাযোগ করুন।",
+    },
+]
+
+
+def _retrieve_kb_snippets(message: str, limit: int = 2) -> list[dict[str, str]]:
+    tokens = {t for t in re.findall(r"[\w\u0980-\u09FF]+", message.lower()) if len(t) >= 2}
+    scored: list[tuple[int, dict[str, str]]] = []
+    for item in SUPPORT_KB:
+        kw_tokens = set(item["keywords"].lower().split())
+        overlap = sum(1 for t in tokens if t in kw_tokens or any(t in k for k in kw_tokens))
+        if overlap > 0:
+            scored.append((overlap, item))
+    scored.sort(key=lambda x: -x[0])
+    return [x[1] for x in scored[:limit]]
+
+
+async def support_chatbot_reply(
+    db: AsyncSession, *, user_id: str | None, message: str, lang: str
+) -> dict:
+    snippets = _retrieve_kb_snippets(message)
+    return await _run_with_guardrails(
+        db,
+        user_id=user_id,
+        feature="support_chat",
+        input_meta={"lang": lang, "kb_hits": len(snippets)},
+        invoke=lambda p: p.support_reply(message=message, lang=lang, kb_snippets=snippets),
+        fallback_invoke=lambda p: p.support_reply(message=message, lang=lang, kb_snippets=snippets),
+    )
+
+
 async def get_ai_usage_summary(db: AsyncSession) -> dict:
     today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     total_calls = (await db.scalar(select(func.count()).select_from(AIRequestLog))) or 0

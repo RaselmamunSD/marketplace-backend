@@ -18,6 +18,8 @@ from app.modules.ai import models as _ai_models  # noqa: F401
 from app.modules.auth import models as _auth_models  # noqa: F401
 from app.modules.auth.service import ensure_default_roles
 from app.modules.categories import models as _cat_models  # noqa: F401
+from app.modules.chat import models as _chat_models  # noqa: F401
+from app.modules.chat.router import ws_router as chat_ws_router
 from app.modules.listings import models as _listing_models  # noqa: F401
 from app.modules.locations import models as _loc_models  # noqa: F401
 from app.modules.media import models as _media_models  # noqa: F401
@@ -75,6 +77,7 @@ def create_app() -> FastAPI:
     app.mount(settings.media_public_base_url, StaticFiles(directory=str(media_dir)), name="media")
 
     app.include_router(api_v1_router, prefix=settings.api_v1_prefix)
+    app.include_router(chat_ws_router)
 
     @app.get("/health", tags=["Health"])
     async def health() -> dict:

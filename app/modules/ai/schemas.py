@@ -22,3 +22,8 @@ class SearchAssistantRequest(BaseModel):
     query: str = Field(min_length=2, max_length=300)
     lang: str = Field(default="bn", pattern="^(bn|en)$")
     execute: bool = False
+
+
+class SupportChatRequest(BaseModel):
+    message: str = Field(min_length=2, max_length=1000)
+    lang: str = Field(default="bn", pattern="^(bn|en)$")

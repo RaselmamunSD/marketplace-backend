@@ -10,6 +10,7 @@ from app.modules.ai.schemas import (
     ImageAnalysisRequest,
     PriceSuggestionRequest,
     SearchAssistantRequest,
+    SupportChatRequest,
 )
 from app.modules.ai.service import (
     analyze_image_quality,
@@ -19,6 +20,7 @@ from app.modules.ai.service import (
     get_recommendations,
     natural_language_search,
     suggest_price_range,
+    support_chatbot_reply,
 )
 from app.modules.auth.dependencies import get_current_user, get_optional_user, require_permission
 from app.modules.auth.models import User
@@ -115,6 +117,24 @@ async def ai_search_assistant(
         query=payload.query,
         lang=payload.lang,
         execute=payload.execute,
+    )
+    return envelope(data, request=request)
+
+
+@router.post("/ai/support-chat")
+async def ai_support_chat(
+    payload: SupportChatRequest,
+    request: Request,
+    viewer: User | None = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    key = viewer.id if viewer else (request.client.host if request.client else "anon")
+    rate_limiter.check(f"ai_support:{key}", limit=30, window_seconds=60)
+    data = await support_chatbot_reply(
+        db,
+        user_id=viewer.id if viewer else None,
+        message=payload.message,
+        lang=payload.lang,
     )
     return envelope(data, request=request)
 
