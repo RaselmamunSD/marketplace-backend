@@ -224,6 +224,7 @@ async def register_user(
     phone: str | None,
     password: str,
     preferred_lang: str = "bn",
+    otp_code: str | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> dict:
@@ -233,9 +234,17 @@ async def register_user(
     if phone and await db.scalar(select(User).where(User.phone == phone)):
         raise ConflictError("PHONE_EXISTS", "An account with this phone number already exists.")
 
+    phone_verified = False
+    if otp_code is not None:
+        if not phone:
+            raise AppError("PHONE_REQUIRED", "Phone number is required to verify OTP.", status_code=422)
+        await _consume_otp(db, target=phone, purpose="verify_phone", code=otp_code)
+        phone_verified = True
+
     user = User(
         email=norm_email,
         phone=phone,
+        phone_verified=phone_verified,
         password_hash=hash_password(password),
         status="active",
     )
@@ -374,6 +383,26 @@ async def verify_otp_and_login(
     return await _issue_session_tokens(db, user, ip_address=ip_address, user_agent=user_agent)
 
 
+async def verify_and_link_phone(
+    db: AsyncSession, *, user: User, phone: str, code: str
+) -> dict:
+    """Verify phone OTP for an already-authenticated user (e.g. after first Google sign-in)."""
+    existing = await db.scalar(
+        select(User).where(User.phone == phone, User.id != user.id, User.deleted_at.is_(None))
+    )
+    if existing is not None:
+        raise ConflictError("PHONE_EXISTS", "This phone number is already linked to another account.")
+    await _consume_otp(db, target=phone, purpose="verify_phone", code=code)
+    user.phone = phone
+    user.phone_verified = True
+    await db.commit()
+    reloaded = await db.scalar(
+        select(User).where(User.id == user.id).execution_options(populate_existing=True)
+    )
+    assert reloaded is not None
+    return serialize_user(reloaded)
+
+
 async def reset_password_with_otp(
     db: AsyncSession, *, identifier: str, code: str, new_password: str
 ) -> None:
@@ -387,6 +416,56 @@ async def reset_password_with_otp(
     user.locked_until = None
     await logout_all_sessions(db, user.id, commit=False)
     await db.commit()
+
+
+async def login_with_firebase_token(
+    db: AsyncSession,
+    *,
+    id_token: str,
+    preferred_lang: str = "bn",
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+    device_name: str | None = None,
+    platform: str = "web",
+) -> dict:
+    from app.modules.auth.firebase import verify_firebase_id_token
+
+    claims = await verify_firebase_id_token(id_token)
+    email = str(claims["email"]).lower().strip()
+    display_name = (claims.get("name") or email.split("@")[0])[:120]
+    picture = claims.get("picture")
+
+    user = await db.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+    if user is None:
+        user = User(email=email, email_verified=True, status="active")
+        db.add(user)
+        await db.flush()
+        db.add(
+            UserProfile(
+                user_id=user.id,
+                full_name=display_name,
+                avatar_url=str(picture)[:500] if picture else None,
+                preferred_lang=preferred_lang,
+            )
+        )
+        await _assign_role(db, user, "registered_buyer")
+        await _assign_role(db, user, "individual_seller")
+    else:
+        if user.status != "active":
+            raise ForbiddenError("ACCOUNT_INACTIVE", f"Account is {user.status}.")
+        user.email_verified = True
+        if user.profile and not user.profile.avatar_url and picture:
+            user.profile.avatar_url = str(picture)[:500]
+
+    await db.flush()
+    return await _issue_session_tokens(
+        db,
+        user,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        device_name=device_name,
+        platform=platform,
+    )
 
 
 async def rotate_refresh_token(

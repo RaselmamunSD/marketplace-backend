@@ -310,7 +310,12 @@ async def get_listing_detail(
 
 
 async def list_public_listings(
-    db: AsyncSession, *, category_id: str | None = None, page: int = 1, limit: int = 20
+    db: AsyncSession,
+    *,
+    category_id: str | None = None,
+    since_hours: int | None = None,
+    page: int = 1,
+    limit: int = 20,
 ) -> tuple[list[dict], int]:
     stmt = select(Listing).where(Listing.status == "active", Listing.deleted_at.is_(None))
     count_stmt = (
@@ -321,6 +326,11 @@ async def list_public_listings(
     if category_id:
         stmt = stmt.where(Listing.category_id == category_id)
         count_stmt = count_stmt.where(Listing.category_id == category_id)
+    if since_hours is not None and since_hours > 0:
+        cutoff = utcnow() - timedelta(hours=since_hours)
+        time_col = func.coalesce(Listing.published_at, Listing.created_at)
+        stmt = stmt.where(time_col >= cutoff)
+        count_stmt = count_stmt.where(time_col >= cutoff)
     total = (await db.scalar(count_stmt)) or 0
     rows = (
         await db.scalars(

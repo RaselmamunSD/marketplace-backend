@@ -6,6 +6,7 @@ from app.core.responses import envelope
 from app.modules.locations.service import (
     list_areas,
     list_districts,
+    list_districts_summary,
     list_divisions,
     list_upazilas,
     resolve_nearest_area,
@@ -17,6 +18,11 @@ router = APIRouter(prefix="/locations", tags=["Locations"])
 @router.get("/divisions")
 async def get_divisions(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     return envelope(await list_divisions(db), request=request)
+
+
+@router.get("/districts-summary")
+async def get_districts_summary(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    return envelope(await list_districts_summary(db), request=request)
 
 
 @router.get("/divisions/{division_id}/districts")

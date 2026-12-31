@@ -7,11 +7,13 @@ from app.core.responses import envelope
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
+    FirebaseLoginRequest,
     LoginRequest,
     OtpSendRequest,
     OtpVerifyRequest,
     PasswordForgotRequest,
     PasswordResetRequest,
+    PhoneVerifyRequest,
     RefreshRequest,
     RegisterRequest,
     TwoFactorCodeRequest,
@@ -21,6 +23,7 @@ from app.modules.auth.service import (
     enable_two_factor,
     list_sessions,
     login_user,
+    login_with_firebase_token,
     logout_all_sessions,
     logout_session,
     register_user,
@@ -28,6 +31,7 @@ from app.modules.auth.service import (
     rotate_refresh_token,
     send_otp,
     setup_two_factor,
+    verify_and_link_phone,
     verify_otp_and_login,
 )
 
@@ -52,6 +56,7 @@ async def register(
         phone=payload.phone,
         password=payload.password,
         preferred_lang=payload.preferred_lang,
+        otp_code=payload.otp_code,
         ip_address=_client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )
@@ -104,6 +109,39 @@ async def otp_verify(
         full_name=payload.full_name,
         ip_address=_client_ip(request),
         user_agent=request.headers.get("user-agent"),
+    )
+    return envelope(data, request=request)
+
+
+@router.post("/phone/verify")
+async def verify_authenticated_phone(
+    payload: PhoneVerifyRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    rate_limiter.check(f"phone_verify:{user.id}", limit=15, window_seconds=300)
+    updated_user = await verify_and_link_phone(
+        db, user=user, phone=payload.phone, code=payload.code
+    )
+    return envelope({"user": updated_user}, request=request)
+
+
+@router.post("/firebase")
+async def firebase_login(
+    payload: FirebaseLoginRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    rate_limiter.check(f"firebase_login:{_client_ip(request)}", limit=30, window_seconds=600)
+    data = await login_with_firebase_token(
+        db,
+        id_token=payload.id_token,
+        preferred_lang=payload.preferred_lang,
+        ip_address=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        device_name=payload.device_name,
+        platform=payload.platform,
     )
     return envelope(data, request=request)
 

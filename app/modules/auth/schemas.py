@@ -22,6 +22,7 @@ class RegisterRequest(BaseModel):
     phone: str | None = None
     password: str = Field(min_length=8, max_length=128)
     preferred_lang: str = Field(default="bn", pattern="^(bn|en)$")
+    otp_code: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^\d{6}$")
 
     @field_validator("phone")
     @classmethod
@@ -67,6 +68,23 @@ class OtpVerifyRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=20)
+
+
+class FirebaseLoginRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=4096)
+    preferred_lang: str = Field(default="bn", pattern="^(bn|en)$")
+    device_name: str | None = None
+    platform: str = Field(default="web", max_length=30)
+
+
+class PhoneVerifyRequest(BaseModel):
+    phone: str
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, v: str) -> str:
+        return normalize_bd_phone(v)
 
 
 class TwoFactorCodeRequest(BaseModel):

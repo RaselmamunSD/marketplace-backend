@@ -1,6 +1,6 @@
 import math
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -39,6 +39,31 @@ async def list_districts(db: AsyncSession, division_id: str) -> list[dict]:
         )
     ).all()
     return [_serialize_loc(r) for r in rows]
+
+
+async def list_districts_summary(db: AsyncSession) -> list[dict]:
+    """Return all districts alphabetically with real active listing counts."""
+    from app.modules.listings.models import Listing, ListingLocation
+
+    counts_rows = (
+        await db.execute(
+            select(ListingLocation.district_id, func.count(Listing.id))
+            .join(Listing, Listing.id == ListingLocation.listing_id)
+            .where(Listing.deleted_at.is_(None), Listing.status == "active")
+            .group_by(ListingLocation.district_id)
+        )
+    ).all()
+    counts = {str(did): int(cnt) for did, cnt in counts_rows}
+
+    districts = (await db.scalars(select(District).order_by(District.name_en))).all()
+    return [
+        {
+            **_serialize_loc(d),
+            "division_id": d.division_id,
+            "ads_count": counts.get(d.id, 0),
+        }
+        for d in districts
+    ]
 
 
 async def list_upazilas(db: AsyncSession, district_id: str) -> list[dict]:

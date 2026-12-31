@@ -36,11 +36,14 @@ router = APIRouter(tags=["Listings"])
 async def browse_listings(
     request: Request,
     category_id: str | None = None,
+    since_hours: int | None = Query(default=None, ge=1, le=720),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    items, total = await list_public_listings(db, category_id=category_id, page=page, limit=limit)
+    items, total = await list_public_listings(
+        db, category_id=category_id, since_hours=since_hours, page=page, limit=limit
+    )
     return envelope(items, request=request, meta={"page": page, "limit": limit, "total": total})
 
 
