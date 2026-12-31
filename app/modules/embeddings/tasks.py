@@ -1,15 +1,12 @@
 """Celery background tasks for idempotent embedding generation & reindexing.
 
-Broker defaults to REDIS_URL when configured. When running locally without a broker,
-callers fall back to `sync_listing_embeddings_safe` asynchronously in-process.
+Uses the central RabbitMQ-backed `celery_app` routed to the `embeddings` queue.
 """
 
 import asyncio
 import logging
 
-from celery import Celery
-
-from app.core.config import get_settings
+from app.core.celery_app import celery_app
 from app.core.database import get_session_factory
 from app.modules.embeddings.service import (
     detect_duplicate_risk,
@@ -18,21 +15,6 @@ from app.modules.embeddings.service import (
 )
 
 logger = logging.getLogger("aponbazar.embeddings.tasks")
-
-settings = get_settings()
-celery_app = Celery(
-    "aponbazar_embeddings",
-    broker=settings.redis_url or "memory://",
-    backend=settings.redis_url or "cache+memory://",
-)
-celery_app.conf.update(
-    task_serializer="json",
-    result_serializer="json",
-    accept_content=["json"],
-    task_acks_late=True,
-    worker_prefetch_multiplier=4,
-    timezone="Asia/Dhaka",
-)
 
 
 async def _run_embed_text(listing_id: str, force: bool = False) -> dict:

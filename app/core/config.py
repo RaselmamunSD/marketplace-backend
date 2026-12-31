@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     redis_url: str | None = None
     cache_key_prefix: str = "aponbazar:"
     cache_default_ttl_seconds: int = 120
+    # Celery + RabbitMQ background workers (optional in local dev/test)
+    celery_enabled: bool = False
+    celery_broker_url: str | None = None  # e.g. amqp://user:pass@rabbitmq:5672//
+    celery_result_backend: str | None = None  # e.g. redis://redis:6379/2
+    celery_task_always_eager: bool = False
     search_engine: str = "local"  # local | meilisearch
     meilisearch_url: str | None = None
     meilisearch_api_key: str | None = None

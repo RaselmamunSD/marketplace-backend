@@ -458,7 +458,11 @@ async def embed_listing_images(
 
 
 async def sync_listing_embeddings_safe(db: AsyncSession, listing_id: str) -> None:
-    """Lifecycle hook called on publish/approve/update/delete; never breaks listing writes."""
+    """Lifecycle hook called on publish/approve/update/delete; never breaks listing writes.
+
+    When RabbitMQ/Celery is enabled (`CELERY_ENABLED=true` + `CELERY_BROKER_URL`), publishes
+    idempotent background jobs to the `embeddings` queue; otherwise falls back inline.
+    """
     try:
         listing = await db.scalar(
             select(Listing).where(Listing.id == listing_id).execution_options(populate_existing=True)
@@ -468,6 +472,21 @@ async def sync_listing_embeddings_safe(db: AsyncSession, listing_id: str) -> Non
             await db.commit()
             await invalidate_embedding_caches_async()
             return
+
+        from app.core.celery_app import enqueue_task, is_broker_configured
+
+        if is_broker_configured():
+            from app.modules.embeddings.tasks import (
+                embed_listing_images_task,
+                embed_listing_text_task,
+            )
+
+            queued_text = enqueue_task(embed_listing_text_task, listing_id)
+            if queued_text:
+                if listing.images:
+                    enqueue_task(embed_listing_images_task, listing_id)
+                return
+
         await embed_listing_text(db, listing_id)
         if listing.images:
             await embed_listing_images(db, listing_id)
